@@ -83,6 +83,16 @@ TSNodeObject ts_interpreter_variable(TSNode node, uint64_t var_count, TSNodeObje
         }
     }
 
+    // A function name used as a value, e.g. a callback argument, decays to a pointer to the function
+    TSNodeObject func_obj = {0};
+    if (ts_interpreter_resolve_function != NULL && ts_interpreter_resolve_function(node_name, &func_obj)) {
+        // value is a union, so value.pointer already holds the address of the function
+        func_obj.name = node_name;
+        func_obj.type = ts_interpreter_get_type_info("void*", sizeof(void*), TSNodeObjectTypePointer);
+        func_obj.reference = NULL;
+        return func_obj;
+    }
+
     TS_PRINTF_ERROR("Variable not found: %s\n", node_name);
 }
 

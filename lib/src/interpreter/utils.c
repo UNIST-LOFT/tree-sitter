@@ -244,6 +244,10 @@ static int ts_interpreter_named_type(const char* type_text, TSTypeInfo* type_inf
         }
     }
     *type = *found;
+    if (type->category == TSNodeObjectTypeStruct && type->element_name != NULL && type->element_name[0] != '\0') {
+        // A struct is named by its record in the struct info, e.g. xmlID -> struct _xmlID
+        snprintf(type->name, sizeof(type->name), "%s", type->element_name);
+    }
     return 1;
 }
 

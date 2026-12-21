@@ -6,7 +6,7 @@ TSNodeObject ts_interpreter_while_stmt(TSNode node, uint64_t var_count, TSNodeOb
 
     // loop
     while (1) {
-        // condition: return int or uint, boolean value
+        // condition: an int or uint boolean value, or a pointer, which is true unless it is NULL
         if (!ts_node_is_null(condition_node)) {
             TSNodeObject condition_result = ts_interpreter_simulate(condition_node, var_count, vars, type_info_table);
             if (condition_result.type.category == TSNodeObjectTypeInt) {
@@ -15,6 +15,10 @@ TSNodeObject ts_interpreter_while_stmt(TSNode node, uint64_t var_count, TSNodeOb
                 }
             } else if (condition_result.type.category == TSNodeObjectTypeUInt) {
                 if (condition_result.value.uint64 == 0) {
+                    break;
+                }
+            } else if (condition_result.type.category == TSNodeObjectTypePointer) {
+                if (condition_result.value.pointer == NULL) {
                     break;
                 }
             } else {

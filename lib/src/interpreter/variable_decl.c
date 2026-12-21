@@ -7,29 +7,18 @@
 TSNodeObject new_variables[MAX_VARS];
 uint32_t new_var_count = 0;
 
-TSNodeObject ts_interpreter_var_decl(TSNode node, uint64_t var_count, TSNodeObject* vars, TSTypeInfo* type_info_table) {
-    /*
-        The (category, width) of the declared type, and of what it points at when it is a pointer. A
-        type of the program resolves through the type info, so a declaration of one of its typedefs or
-        records works the same as one of a built-in type. The value of a declaration node already
-        carries the "*" of a pointer declarator, see ts_add_value().
-    */
-    const char* type_text = ts_node_find_value(node);
-    TSTypeInfo decl_type_info;
-    TSTypeInfo element_type_info;
-    if (!ts_interpreter_resolve_type(type_text, type_info_table, &decl_type_info, &element_type_info)) {
-        TS_PRINTF_ERROR("Unsupported variable declaration type: %s\n",
-                        type_text ? type_text : "(null)");
-    }
+/*
+    Declares one declarator of a declaration: `b`, `*p`, `c[4]` or `b = 1` of `int a, b = 1, c[4], *p;`.
+    The type infos are the resolution of the type of this declarator, with the "*" of a pointer
+    declarator in it.
+*/
+static TSNodeObject ts_interpreter_declare_declarator(TSNode rhs, TSTypeInfo decl_type_info,
+                                                       TSTypeInfo element_type_info,
+                                                       uint64_t var_count, TSNodeObject* vars,
+                                                       TSTypeInfo* type_info_table) {
     TSNodeObjectType decl_type = decl_type_info.category;
     uint64_t decl_size = decl_type_info.size;
 
-    TSNode rhs = ts_node_child_by_field_name(node, "declarator", strlen("declarator"));
-    if (ts_node_is_null(rhs)) {
-        // ts_node_type() below would read the type of a node that does not exist
-        TS_PRINTF_ERROR("Variable declaration without a declarator: %s\n",
-                        type_text ? type_text : "(null)");
-    }
     TSNodeObject new_var = {0};
     if (strcmp(ts_node_type(rhs), "identifier") == 0) {
         // primitive var without init
@@ -261,4 +250,94 @@ TSNodeObject ts_interpreter_var_decl(TSNode node, uint64_t var_count, TSNodeObje
     }
     new_variables[new_var_count++] = new_var;
     return new_var;
+}
+
+/*
+    Whether a declarator declares a pointer. This is the test ts_add_value() applies to the first
+    declarator of a declaration to decide whether the type of the declaration gets a "*".
+*/
+static int ts_interpreter_declarator_is_pointer(TSNode declarator) {
+    const char* type = ts_node_type(declarator);
+    if (strcmp(type, "pointer_declarator") == 0) {
+        return 1;
+    }
+    if (strcmp(type, "init_declarator") == 0 && ts_node_named_child_count(declarator) > 1) {
+        return strcmp(ts_node_type(ts_node_named_child(declarator, 0)), "pointer_declarator") == 0;
+    }
+    return 0;
+}
+
+TSNodeObject ts_interpreter_var_decl(TSNode node, uint64_t var_count, TSNodeObject* vars, TSTypeInfo* type_info_table) {
+    /*
+        The (category, width) of the declared type, and of what it points at when it is a pointer. A
+        type of the program resolves through the type info, so a declaration of one of its typedefs or
+        records works the same as one of a built-in type. The value of a declaration node carries the
+        "*" of a pointer declarator, see ts_add_value(), but only when the FIRST declarator is a
+        pointer. In `int *p, n;` and `int n, *p;` the star therefore says nothing about the other
+        declarators, so the type of every declarator is made from the base type and its own declarator.
+    */
+    const char* type_text = ts_node_find_value(node);
+    TSTypeInfo decl_type_info;
+    TSTypeInfo element_type_info;
+    if (!ts_interpreter_resolve_type(type_text, type_info_table, &decl_type_info, &element_type_info)) {
+        TS_PRINTF_ERROR("Unsupported variable declaration type: %s\n",
+                        type_text ? type_text : "(null)");
+    }
+
+    /*
+        `int a, b = 1;` has one child with the field name "declarator" per variable, and
+        ts_node_child_by_field_name() only gives the first of them.
+    */
+    uint32_t declarator_count = 0;
+    for (uint32_t i = 0, n = ts_node_child_count(node); i < n; i++) {
+        const char* field = ts_node_field_name_for_child(node, i);
+        if (field != NULL && strcmp(field, "declarator") == 0) {
+            declarator_count++;
+        }
+    }
+    if (declarator_count == 0) {
+        // ts_node_type() on a node that does not exist would read garbage
+        TS_PRINTF_ERROR("Variable declaration without a declarator: %s\n",
+                        type_text ? type_text : "(null)");
+    }
+
+    // The type without the "*" ts_add_value() put there for a pointer first declarator
+    size_t type_length = strlen(type_text);
+    int text_has_star = type_length > 0 && type_text[type_length - 1] == '*';
+    size_t base_length = text_has_star ? type_length - 1 : type_length;
+
+    TSNodeObject last = {0};
+    for (uint32_t i = 0, n = ts_node_child_count(node); i < n; i++) {
+        const char* field = ts_node_field_name_for_child(node, i);
+        if (field == NULL || strcmp(field, "declarator") != 0) {
+            continue;
+        }
+        TSNode declarator = ts_node_child(node, i);
+        const char* declarator_type_text = type_text;
+        TSTypeInfo declarator_type_info = decl_type_info;
+        TSTypeInfo declarator_element_type_info = element_type_info;
+        int is_pointer = ts_interpreter_declarator_is_pointer(declarator);
+        if (declarator_count > 1 && is_pointer != text_has_star) {
+            // A pointer among plain variables or the reverse: the text of the declaration is not its type
+            size_t length = base_length + (is_pointer ? 1 : 0);
+            char* text = malloc(length + 1);
+            memcpy(text, type_text, base_length);
+            if (is_pointer) {
+                text[base_length] = '*';
+            }
+            text[length] = '\0';
+            if (!ts_interpreter_resolve_type(text, type_info_table, &declarator_type_info,
+                                             &declarator_element_type_info)) {
+                TS_PRINTF_ERROR("Unsupported variable declaration type: %s\n", text);
+            }
+            declarator_type_text = text;
+        }
+        last = ts_interpreter_declare_declarator(declarator, declarator_type_info,
+                                                 declarator_element_type_info, var_count, vars,
+                                                 type_info_table);
+        if (declarator_type_text != type_text) {
+            free((void*)declarator_type_text); // The type infos hold their own copy of the name
+        }
+    }
+    return last;
 }

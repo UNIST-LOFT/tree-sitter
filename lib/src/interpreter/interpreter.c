@@ -70,10 +70,10 @@ TSNodeObject ts_interpreter_variable(TSNode node, uint64_t var_count, TSNodeObje
     char* node_name=ts_node_find_value(node);
     // Check newly declared variables first
     if (TS_NODE_COUNT_STMT_EXPR) ts_node_stmt_expr_counter[TS_NODE_VAR_EXPR]++;
-    for (size_t i=0;i<new_var_count;i++) {
-        if (strcmp(node_name, new_variables[i].name)==0) {
-            return ts_interpreter_load_variable(new_variables[i]);
-        }
+    // (only those of the running function: another function's `v` is not the parameter `v` of this one)
+    int new_var_index = ts_interpreter_find_new_variable(node_name);
+    if (new_var_index >= 0) {
+        return ts_interpreter_load_variable(new_variables[new_var_index]);
     }
 
     // It is not a newly declared variable, check the existing variables

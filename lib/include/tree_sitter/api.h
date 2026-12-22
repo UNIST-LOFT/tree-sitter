@@ -1637,11 +1637,31 @@ TSNodeObject ts_interpreter_subscript(TSNode node, uint64_t var_count, TSNodeObj
 TSNodeObject ts_interpreter_assign(TSNode node, uint64_t var_count, TSNodeObject* vars, TSTypeInfo* type_info_table);
 
 /* New variable declarations */
-#define MAX_VARS 10
+#define MAX_VARS 64
 /* Declarations only: shared across every translation unit. The single
  * definition lives in src/interpreter/variable_decl.c. */
 extern TSNodeObject new_variables[MAX_VARS];
 extern uint32_t new_var_count;
+
+/**
+ * Name of the function whose patch is running, or NULL when the host does not tell.
+ *
+ * A new variable belongs to the function whose patch declared it, i.e. the function named here when it is
+ * declared. Patches of other functions neither see it nor overwrite it, so the `v` that one patch declares
+ * is not the parameter `v` of the function another patch runs in. The host sets the name before it runs a
+ * patch, and the interpreter restores it after a call into a program function, which may run a patch of its
+ * own. The string must stay valid as long as the variables declared under it, which a string literal does.
+ *
+ * Thread-local like `ts_interpreter_return_value`. Declaration only: the single definition lives in
+ * src/interpreter/variable_decl.c.
+ */
+extern __thread const char* ts_interpreter_function_name;
+
+/**
+ * Index in `new_variables` of the new variable `name` of the running function, or -1 when it has none.
+ * A variable whose function is not known, or a running function that is not known, matches as well.
+ */
+int ts_interpreter_find_new_variable(const char* name);
 
 /**
  * Create new TSNodeObject of the given variable declaration.

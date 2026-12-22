@@ -173,6 +173,10 @@ TSNodeObject ts_interpreter_function(TSNode node, uint64_t var_count, TSNodeObje
         TS_PRINTF_ERROR("ffi_prep_cif failed: %d\n", status);
     }
 
+    /* The called function may run a patch of its own, which sets the name of the running function to its own.
+       This patch goes on in its function afterwards, so its variables must be found again. */
+    const char* calling_function_name = ts_interpreter_function_name;
+
     // Call the function
     switch (obj.type.category) {
         case TSNodeObjectTypeInt: {
@@ -208,6 +212,7 @@ TSNodeObject ts_interpreter_function(TSNode node, uint64_t var_count, TSNodeObje
         default:
             TS_PRINTF_ERROR("Unsupported function return type in call: %d\n", obj.type.category);
     }
+    ts_interpreter_function_name = calling_function_name;
     if (TS_NODE_COUNT_STMT_EXPR) ts_node_stmt_expr_counter[TS_NODE_FUNCTION_CALL]++;
 
     return obj;

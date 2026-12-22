@@ -7,6 +7,27 @@
 TSNodeObject new_variables[MAX_VARS];
 uint32_t new_var_count = 0;
 
+/* The function whose patch is running, set by the host. See api.h */
+__thread const char* ts_interpreter_function_name = NULL;
+
+/* The function that declared new_variables[i], the value of ts_interpreter_function_name at that time.
+ * It is kept next to the table so that TSNodeObject does not change. A variable belongs to one function:
+ * the same name in two functions takes two entries, and a lookup in one never returns the other's. */
+static const char* new_variable_owners[MAX_VARS];
+
+int ts_interpreter_find_new_variable(const char* name) {
+    for (uint32_t i = 0; i < new_var_count; i++) {
+        const char* owner = new_variable_owners[i];
+        /* An unknown function on either side cannot be told apart from the others, so it matches as before */
+        int same_function = owner == NULL || ts_interpreter_function_name == NULL ||
+                            strcmp(owner, ts_interpreter_function_name) == 0;
+        if (same_function && strcmp(name, new_variables[i].name) == 0) {
+            return (int)i;
+        }
+    }
+    return -1;
+}
+
 /*
     Declares one declarator of a declaration: `b`, `*p`, `c[4]` or `b = 1` of `int a, b = 1, c[4], *p;`.
     The type infos are the resolution of the type of this declarator, with the "*" of a pointer
@@ -236,18 +257,18 @@ static TSNodeObject ts_interpreter_declare_declarator(TSNode rhs, TSTypeInfo dec
     }
     if (TS_NODE_COUNT_STMT_EXPR) ts_node_stmt_expr_counter[TS_NODE_VAR_DECL]++;
 
-    for (size_t i = 0; i < new_var_count; i++) {
-        if (strcmp(new_var.name, new_variables[i].name) == 0) {
-            // Overwrite
-            free((void*)new_variables[i].reference);
-            new_variables[i] = new_var;
-            return new_var;
-        }
+    int existing = ts_interpreter_find_new_variable(new_var.name);
+    if (existing >= 0) {
+        // Overwrite
+        free((void*)new_variables[existing].reference);
+        new_variables[existing] = new_var;
+        return new_var;
     }
 
     if (new_var_count >= MAX_VARS) {
         TS_PRINTF_ERROR("Exceeded maximum number of new variables: %d\n", MAX_VARS);
     }
+    new_variable_owners[new_var_count] = ts_interpreter_function_name;
     new_variables[new_var_count++] = new_var;
     return new_var;
 }

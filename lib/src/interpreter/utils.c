@@ -179,6 +179,43 @@ TSTypeInfo ts_interpreter_get_pointer_type_info(TSTypeInfo pointee_type_info) {
 }
 
 /*
+    The variables for the body of a for/while loop that is interpreted. They are those of the enclosing
+    code, except that "break" and "continue" lead to this loop. Without it they would lead to the entries of
+    `vars`, which belong to the loop of the program around the patch (or to nothing at all when the patch is
+    not in a loop), and a `break` of an interpreted loop would leave the wrong loop.
+    `out` has room for `var_count + 2` entries. Returns the number of entries written.
+*/
+uint64_t ts_interpreter_loop_vars(TSNodeObject* out, uint64_t var_count, const TSNodeObject* vars,
+                                  jmp_buf* break_buf, jmp_buf* continue_buf) {
+    uint64_t count = 0;
+    for (uint64_t i = 0; i < var_count; i++) {
+        if (vars[i].name != NULL &&
+            (strcmp(vars[i].name, "break") == 0 || strcmp(vars[i].name, "continue") == 0)) {
+            continue;
+        }
+        out[count++] = vars[i];
+    }
+
+    // The entries have the same shape as the ones the runtime builds for the loop of the program
+    TSNodeObject continue_obj = {0};
+    continue_obj.type.category = TSNodeObjectTypeJmpBuf;
+    continue_obj.type.size = sizeof(jmp_buf);
+    continue_obj.value.jmpbuf = continue_buf;
+    continue_obj.reference = continue_buf;
+    continue_obj.name = "continue";
+    out[count++] = continue_obj;
+
+    TSNodeObject break_obj = {0};
+    break_obj.type.category = TSNodeObjectTypeJmpBuf;
+    break_obj.type.size = sizeof(jmp_buf);
+    break_obj.value.jmpbuf = break_buf;
+    break_obj.reference = break_buf;
+    break_obj.name = "break";
+    out[count++] = break_obj;
+    return count;
+}
+
+/*
     Split a type spelling into the name of what it points at and the number of "*" written after it:
     "int32_t **" -> "int32_t", 2. Trailing spaces of the name are dropped as well.
 */

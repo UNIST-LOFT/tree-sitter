@@ -4,7 +4,14 @@ TSNodeObject ts_interpreter_while_stmt(TSNode node, uint64_t var_count, TSNodeOb
     TSNode condition_node = ts_node_child_by_field_name(node, "condition", strlen("condition"));
     TSNode body_node = ts_node_child_by_field_name(node, "body", strlen("body"));
 
-    // loop
+    /* `break` and `continue` in the body belong to this loop. They are set up before the setjmp calls and
+       not changed afterwards, so they are still valid when a longjmp comes back here. */
+    jmp_buf break_buf, continue_buf;
+    TSNodeObject body_vars[var_count + 2];
+    uint64_t body_var_count = ts_interpreter_loop_vars(body_vars, var_count, vars, &break_buf, &continue_buf);
+
+    // loop, left by `break`
+    if (setjmp(break_buf) == 0)
     while (1) {
         // condition: an int or uint boolean value, or a pointer, which is true unless it is NULL
         if (!ts_node_is_null(condition_node)) {
@@ -26,9 +33,11 @@ TSNodeObject ts_interpreter_while_stmt(TSNode node, uint64_t var_count, TSNodeOb
             }
         }
 
-        // body: no return value
+        // body: no return value. `continue` ends the body and goes back to the condition
         if (!ts_node_is_null(body_node)) {
-            ts_interpreter_simulate(body_node, var_count, vars, type_info_table);
+            if (setjmp(continue_buf) == 0) {
+                ts_interpreter_simulate(body_node, body_var_count, body_vars, type_info_table);
+            }
         }
     }
 

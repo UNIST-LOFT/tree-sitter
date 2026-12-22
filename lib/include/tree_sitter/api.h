@@ -1658,6 +1658,7 @@ TSNodeObject ts_interpreter_var_decl(TSNode node, uint64_t var_count, TSNodeObje
  * For init statement, it internally calls `ts_interpreter_simulate` **once before** the loop starts.
  * For condition statement, it internally calls `ts_interpreter_simulate` **before** each iteration.
  * For update statement, it internally calls `ts_interpreter_simulate` **after** each iteration.
+ * A `break` or `continue` in the body belongs to this loop, see `ts_interpreter_loop_vars`.
  */
 TSNodeObject ts_interpreter_for_stmt(TSNode node, uint64_t var_count, TSNodeObject* vars, TSTypeInfo* type_info_table);
 
@@ -1667,8 +1668,20 @@ TSNodeObject ts_interpreter_for_stmt(TSNode node, uint64_t var_count, TSNodeObje
  * For condition statement, it internally calls `ts_interpreter_simulate` **before** each iteration.
  * It iterates the body until the condition is false.
  * If the condition is false initially, the body is never executed.
+ * A `break` or `continue` in the body belongs to this loop, see `ts_interpreter_loop_vars`.
  */
 TSNodeObject ts_interpreter_while_stmt(TSNode node, uint64_t var_count, TSNodeObject* vars, TSTypeInfo* type_info_table);
+
+/**
+ * Variables for the body of an interpreted for/while loop: a copy of `vars` in which "break" and "continue"
+ * lead to the given jmp_bufs, so that they belong to the interpreted loop and not to the loop of the program.
+ *
+ * `out` must have room for `var_count + 2` entries. `vars` is not changed.
+ *
+ * @return the number of entries written to `out`
+ */
+uint64_t ts_interpreter_loop_vars(TSNodeObject* out, uint64_t var_count, const TSNodeObject* vars,
+                                  jmp_buf* break_buf, jmp_buf* continue_buf);
 
 /*************************************/
 /*  Section - Utilities (FreddyYJ)   */
